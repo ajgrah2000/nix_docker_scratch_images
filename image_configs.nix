@@ -65,6 +65,12 @@ pkgs: rec {
     pkgs.esptool
   ];
 
+  # Note: to use 'claude' an additional 'allowUnfree' flag needs to be set, so leaving that as a config specific.
+  ai_packages = [
+      pkgs.opencode 
+      pkgs.codex
+  ];
+
   # These end up as 'run' options for nix
   image_specs = {
     docker-nix-minimal.contents = [];
@@ -77,9 +83,10 @@ pkgs: rec {
         ++ cpp_packages
         ++ editor_packages
         ++ rust_packages
+        ++ ai_packages
         ++ [ pkgs.mesa
              pkgs.vulkan-loader
-             pkgs.opencode ];
+             ];
     };
 
     docker-nix-esp = {
@@ -88,14 +95,14 @@ pkgs: rec {
         ++ esp32_packages
         ++ editor_packages
         ++ rust_packages
-        ++ [ pkgs.opencode ];
+        ++ ai_packages;
       nixLdCompat = true;
     };
 
     docker-nix-opencode = {
       contents =
         base_dev
-        ++ [ pkgs.opencode ];
+        ++ ai_packages;
     };
 
     docker-nix-graphics = {
@@ -103,14 +110,14 @@ pkgs: rec {
         base_dev
         ++ graphics_packages
         ++ editor_packages
-        ++ [ pkgs.opencode ];
+        ++ ai_packages;
     };
   
     docker-nix-nocargo.contents =
       drawing_packages
       ++ cpp_packages
       ++ editor_packages
-      ++ [ pkgs.opencode ];
+        ++ ai_packages;
   
     docker-nix-claude = {
       contents =
