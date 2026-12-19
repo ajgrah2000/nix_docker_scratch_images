@@ -1,160 +1,131 @@
-Nix docker scratch images
-=========================
+# Nix Docker scratch images
 
+Build layered Docker images from Nix package lists, without a base distribution.
+Each image starts a shell or command as `nixuser` (UID/GID 1000) with a writable
+Nix profile. Use `nix profile list` to inspect installed packages and
+`nix profile add nixpkgs#hello` to try another tool inside the container.
 
-## Overview
-  uses nix to build clean/fresh docker images that contain nix packages (on each invokation).
+## Quick start
 
-  Build and runs docker images, built from the configured package lists.
-  Within the nix docker images 'nix profile list' 'nix profile add' can be used
-  by coding agents to install tools to use. 
+Use [Nix](https://nix.dev/install-nix.html) with `nix-command` and `flakes`
+enabled on `x86_64-linux` or `aarch64-linux`. Running an image also requires
+[Docker](https://docs.docker.com/engine/install/) and access to its daemon.
+On Windows, run these commands inside WSL2 with Docker integration enabled.
 
-### General goals
-  - Allow a clean docker contain that can include a local repository (as a sub directory) with nix declared packages.
-  - Main use case, 'coding agents'.
-  - Experiment with docker layers/reuse/nix
+From this checkout:
 
-## Dependencies
- | Tool   | Purpose                             | Reference                               |
- | ----   | -------                             | ---------                               |
- | nix    | To create the images from the host. | https://nix.dev/install-nix.html        |
- | docker | To run the images.                  | https://docs.docker.com/engine/install/ |
-
-### Setup 
-```
-    cd ./new_repo
-    git init
-```
-```
-    nix flake init -t "git+ssh://git@github.com/ajgrah2000/nix_docker_scratch_images.git"
-```
-```
-    chmod u+x ./nix_docker_from_scratch.sh
+```sh
+nix flake show
+nix run .#docker-nix-minimal
+nix run .#docker-nix-editor -- -v "$PWD:/data" -w /data
 ```
 
-### Run:
+Or run directly from GitHub:
 
-    ./nix_docker_from_scratch.sh docker-nix-minimal
+```sh
+nix run github:ajgrah2000/nix_docker_scratch_images#docker-nix-all -- -v "$PWD:/data"
+```
 
-Run without any arguments to get the list of images (changeable by replacing 'image_configs.nix).  (posslby not stale) current options
-'docker-nix-all','docker-nix-opencode','docker-nix-claude'
+The launcher loads the image and runs `docker run --rm -i`, adding `-t` for
+interactive terminals. Changes outside mounted directories disappear on exit.
+Put Docker options after the first `--` and a container command after the second:
 
-## Run without setup
-    nix run --no-write-lock-file "git+https://github.com/ajgrah2000/nix_docker_scratch_images.git#docker-nix-all" 
+```sh
+nix run .#docker-nix-minimal -- -- nix profile list
+nix run .#docker-nix-editor -- -v "$PWD:/data:ro" -- ls -la /data
+```
 
-    nix run --no-write-lock-file "git+https://github.com/ajgrah2000/nix_docker_scratch_images.git#docker-nix-all" -- -v $(pwd)/data:/data  
+To build the compressed image archive without starting Docker:
 
-### ESP32-S3 Rust/ESP-IDF toolchain
+```sh
+nix build .#docker-nix-minimal
+docker load < result
+docker run --rm docker-nix-minimal:latest id
+```
 
-The `docker-nix-esp` image includes the Rustup/ESP build prerequisites and
-compatibility paths for downloaded Linux binaries used by the Xtensa toolchain.
-It provides `nix-ld` at the standard glibc loader location, `/usr/bin/env`, and
-a writable `/tmp`; `NIX_LD` and `NIX_LD_LIBRARY_PATH` are configured in the
-container. Rebuild the image after changing these settings:
+## Included images
+
+| Image | Additional tools |
+| --- | --- |
+| `docker-nix-minimal` | Bash, core utilities, Nix and certificates |
+| `docker-nix-editor` | Development utilities, Nano and Vim |
+| `docker-nix-opencode` | Development utilities, OpenCode and Codex |
+| `docker-nix-all` | Editors, C/C++, Rust, diagram tools, OpenCode, Codex, Mesa and Vulkan loader |
+| `docker-nix-claude` | Editors, C/C++, Rust, diagram tools and Claude Code |
+| `docker-nix-graphics` | Blender, editors, OpenCode and Codex |
+| `docker-nix-nocargo` | C/C++, editors, diagram tools, OpenCode and Codex |
+| `docker-nix-esp` | Rust, ESP tooling, editors, OpenCode, Codex and `nix-ld` |
+
+See [image_configs.nix](image_configs.nix) for the complete package lists.
+
+## Create a project from the template
+
+```sh
+mkdir my-images
+cd my-images
+git init
+nix flake init -t github:ajgrah2000/nix_docker_scratch_images
+git add flake.nix image_configs.nix
+bash nix_docker_from_scratch.sh
+bash nix_docker_from_scratch.sh docker-nix-hello -- hello
+```
+
+The helper lists images for the host system. Use `--system aarch64-linux`
+before the image name to select another target. The helper mounts `./data` at
+`/data` and, when present, mounts `./data/opencode.json` at `/opencode.json`
+and `~/.local/share/opencode/auth.json` at the same path under the container
+user's home. Use `nix run` directly to choose your own mounts.
+
+### Customize images
+
+Edit the generated `image_configs.nix`. This example adds an image to the
+defaults from the project's locked input:
+
+```nix
+pkgs: {
+  extendDefaults = true;
+  image_specs.docker-nix-hello = {
+    contents = [ pkgs.hello ];
+    config.Env = [ "GREETING=hello" ];
+  };
+}
+```
+
+Local definitions replace images of the same name. Omit `extendDefaults` to
+use only local images, or remove the file to use only the defaults. Compare the
+[replacement](examples/image_configs.nix.simple) and
+[extension](examples/image_configs.nix.extend) examples.
+
+Use `config` for Docker image settings, `nixpkgsConfig.allowUnfree = true;`
+for packages that need it, and `nixLdCompat = true;` for downloaded Linux
+binaries that expect the standard glibc loader.
+
+### ESP32-S3 Rust/ESP-IDF
+
+The ESP image provides Rustup, build prerequisites, `/usr/bin/env`, a writable
+`/tmp`, and the `NIX_LD` and `NIX_LD_LIBRARY_PATH` settings for Xtensa tools.
+From a Rusted C64 checkout, mount the project with:
 
 ```sh
 nix run /path/to/nix_docker_scratch_images#docker-nix-esp -- -v "$PWD:/data"
 ```
 
-Run this from the Rusted C64 checkout. Inside the container, use
-`/data/esp32s3/setup-esp-emu.sh` to install/configure the toolchain, then source
-`~/export-esp.sh` before running `cargo +esp esp32s3 --locked` from `/data`.
+Inside the container, run `/data/esp32s3/setup-esp-emu.sh`, source
+`~/export-esp.sh`, then run `cargo +esp esp32s3 --locked` from `/data`.
 
-### Run via nix commands:
-Directly via nix:
+## Development
 
-    nix run .#docker-nix-all
+[flake.nix](flake.nix) exposes image archives as packages and Docker launchers
+as apps. [docker_nix/flake.nix](docker_nix/flake.nix) builds the layers,
+initial profile and entrypoint.
 
-or 
+```sh
+nix flake check --all-systems --no-build
+nix run .#docker-nix-minimal -- -- id
+```
 
-    nix run <path_to_this_repo>#docker-nix-all
+In Git repositories, Nix only sees tracked files. Stage new configuration files
+before evaluating the flake. To update the template project's pinned source,
+run `nix flake update remote-src`.
 
-## Changing image packages
-   - simple/replacement: [image_configs.nix](./examples/image_configs.nix.simple)
-   - extend: [image_configs.nix](./examples/image_configs.nix.simple)
-
-## Docker config/settings:
-    Depending on desired reopsitory layout/setup, options can be provided to docker.
-    eg '-v' options to dockerhow you want 
-
-    nix run .#docker-nix-all -- -v $(pwd)/auth.json:/home/nixuser/.local/share/opencode/auth.json -v $(pwd)/data/opencode.json:/opencode.json -v $(pwd)/data:/data
-
-# Structure
-    flake.nix - Top level flake file.
-                imports the 'image configs'.
-                creates the run entry points.
-                specifies which systems to build for.
-
-    docker_nix/flake.nix - Declare how a single docker image is built and run.
-                           
-    image_configs.nix - Location do choose what images to create and packages they include.
-
-## Example
-Simple example, specifying 1 image, runnable via 'nix run .#docker-nix-simple'
-
-image\_configs.nix:
-
-    pkgs: rec {
-      # Convinience lists of packages.
-      base_dev = (with pkgs; [
-        gnugrep
-      ]);
-      image_specs = {
-        docker-nix-simple = {
-          contents = base_dev;
-          config = { 
-            # Overriding 'pkgs.dockerTools.buildLayeredImage' config options for this image
-            allowUnfree = true;
-          };
-        };
-      };
-    }
-# Windows (WSL2)
-    # At time of writing
-    wsl --install -d Ubuntu-24.04
-    wsl
-    sudo apt-get update
-    sudo apt-get install nix docker.io
-    mkdir -p new_ai_play_area/data
-    cd new_ai_play_area
-    # oh my ...
-    sudo nix --extra-experimental-features "nix-command flakes" run --no-write-lock-file "git+https://github.com/ajgrah2000/nix_docker_scratch_images.git#docker-nix-all" -- -v $(pwd)/data:/data
-    cd /data/
-    touch opencode.json
-    opencode
-
-# Known Issues
-   Nix package lists are primitive. Intent was to make the 'configurable bit  simple', but consequence is that it may not provide the ability to alter all the knobs and dials you may want.
-
-   'docker arguments'  Aren't super flexible:
-       docker run "$@" --rm -it "$IMAGE_NAME"
-
-       > nix run .#docker-nix-minimal -- <args>
-       docker run <args> --rm -it "$IMAGE_NAME"
-
-       The '--entrypoint' argument expects/requires: --entrypoint cmd IMG_NAME cmd_arg1 cmd_arg2
-         Which can't (easily) be achieved the the expansion.
-
-       Example:
-         > nix run .#docker-nix-minimal -- echo docker-nix-minimal hello
-         hello --rm --it docker-nix-minimal
-
-       For most/many docker arguments it's ok.
-
-# Profiling/performance.
-    IMAGE_NAME=docker-nix-all:latest
-    
-    time docker run --rm --entrypoint sh ${IMAGE_NAME} -c 'echo container-started'
-    time docker run --rm ${IMAGE_NAME}
-    
-    docker inspect ${IMAGE_NAME} --format='Entrypoint={{json .Config.Entrypoint}} Cmd={{json .Config.Cmd}}'
-    
-    time /bin/entrypoint
-
-# Trouble shooting
-    # If nix appears to be using a 'stale' repositories (hasn't picked up github changes that have been pushed to this repository).
-    # add '--refresh' to commands:
-    nix flake show --refresh
-
-# References
-  Current iteration based on: https://github.com/grigio/docker-nixuser
+Based on [grigio/docker-nixuser](https://github.com/grigio/docker-nixuser).

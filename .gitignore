@@ -1,3 +1,4 @@
-result
-./data
+/result
+/result-*
+/data/
 *.sw?
