@@ -20,10 +20,15 @@ nix run .#docker-nix-minimal
 nix run .#docker-nix-editor -- -v "$PWD:/data" -w /data
 ```
 
-Or run directly from GitHub:
+Or run directly from GitHub, using docker volume (-v) arguments :
+
+| local path | container path  |  container permission |
+| ----       | ----            |  ---- |
+| ./         | /data           |  read-only  |
+| ./projects | /data/projects/ |  writable |
 
 ```sh
-nix run github:ajgrah2000/nix_docker_scratch_images#docker-nix-all -- -v "$PWD:/data"
+nix run github:ajgrah2000/nix_docker_scratch_images#docker-nix-all -- -v "$PWD:/data:ro" -v "$PWD/projects:/data/projects"
 ```
 
 The launcher loads the image and runs `docker run --rm -i`, adding `-t` for
